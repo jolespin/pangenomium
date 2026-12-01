@@ -33,7 +33,7 @@ The methodology used for dereplicating genomes into pangenomes and proteins into
 
 ## Quick Start
 > [!NOTE]
-> Recommended approach is to use `--genome_clustering_algorithm skani` for larger datasets and `nucmer` for smaller datasets where precision matters
+> Recommended approach is to use `-G skani` (default) for larger datasets and `-G nucmer` for smaller datasets where precision matters
 
 ```bash
 # End-to-end workflow
@@ -70,7 +70,7 @@ pangenomium cluster-genomes \
 pangenomium cluster-genomes \
   -i INPUT \
   -o OUTPUT_DIR \
-  --genome_clustering_algorithm nucmer \
+  -G nucmer \
   --n_threads 2 \
   --n_concurrent_nucmer_tasks 4 \
   --ani_threshold 95.0 \
@@ -84,6 +84,7 @@ pangenomium cluster-genomes \
 
 **Outputs:**
 - `genomes_to_pangenomes.tsv.gz` - Genome to pangenome cluster assignments
+- `ani_edgelist.tsv.gz` - ANI edge list with header (`id_reference`, `id_query`, `ANI`, `AF_reference`, `AF_query`)
 - `serialization/genome_clusters.graph.pkl.gz` - NetworkX graph of genome relationships
 - `serialization/genome_clusters.dict.pkl.gz` - Dictionary mapping genomes to clusters
 - `representatives/genome_representatives.tsv.gz` - Representative genome for each cluster
@@ -93,17 +94,17 @@ Temporary files (decompressed genomes, symlinks) in `tmp/` are removed by defaul
 
 **Intermediate files** (in `intermediate/genome_clustering/`):
 
-The ANI edge list (`ani_edgelist_processed.tsv`) is a headerless 5-column TSV used for clustering:
+The ANI edge list (`ani_edgelist_processed.tsv.gz`) is a gzipped 5-column TSV with header, also copied to `output/ani_edgelist.tsv.gz`:
 
 | Column | Description |
 |--------|-------------|
-| 1 | Reference genome (filepath for skani, genome ID for nucmer) |
-| 2 | Query genome (filepath for skani, genome ID for nucmer) |
-| 3 | ANI — Average Nucleotide Identity (%) |
-| 4 | AF_ref — Alignment fraction of reference genome (%) |
-| 5 | AF_query — Alignment fraction of query genome (%) |
+| `id_reference` | Reference genome (filepath for skani, genome ID for nucmer) |
+| `id_query` | Query genome (filepath for skani, genome ID for nucmer) |
+| `ANI` | Average Nucleotide Identity (%) |
+| `AF_reference` | Alignment fraction of reference genome (%) |
+| `AF_query` | Alignment fraction of query genome (%) |
 
-For skani, this is derived from `skani-triangle_results.tsv` (first 5 columns, header stripped). For nucmer, values are extracted from dnadiff reports: ANI from `AvgIdentity` (1-to-1 or M-to-M) and alignment fractions from `AlignedBases` percentages.
+For skani, this is derived from `skani-triangle_results.tsv` (first 5 columns with standardized header). For nucmer, values are extracted from dnadiff reports: ANI from `AvgIdentity` (1-to-1 or M-to-M) and alignment fractions from `AlignedBases` percentages. The file is decompressed and the header stripped via `gzip -d -c | tail -n +2` when piping to `edgelist-to-clusters.py`.
 
 When using the nucmer backend, per-pair intermediate files are automatically archived by type in `intermediate/genome_clustering/archives/`:
 
@@ -206,6 +207,7 @@ Protein clustering results:
 - `protein_clustering/output/pangenome_tables/` - Per-pangenome prevalence tables
 
 Comprehensive outputs in `output/`:
+- `ani_edgelist.tsv.gz` - ANI edge list with header (`id_reference`, `id_query`, `ANI`, `AF_reference`, `AF_query`)
 - `genome_clusters.tsv.gz` - Genome metadata with cluster assignments
 - `protein_clusters.tsv.gz` - Protein metadata with orthogroup assignments
 - `identifiers.tsv.gz` - All identifier mappings
@@ -285,16 +287,41 @@ Per-pangenome matrices in `pangenome_tables/`:
 ## Algorithm Details
 
 **Genome clustering:**
-- Two backends available via `--genome_clustering_algorithm`:
+- Two backends available via `-G`/`--genome_clustering_algorithm`:
   - `skani` (default): Fast all-vs-all ANI via `skani triangle`. Best for large datasets.
   - `nucmer`: Pairwise ANI via MUMmer4 `nucmer` + `dnadiff`. Better precision for smaller datasets; enables dot plot visualization.
-- Both backends produce the same 5-column ANI edge list (see intermediate files above)
+- Both backends produce the same 5-column ANI edge list (`id_reference`, `id_query`, `ANI`, `AF_reference`, `AF_query`) and feed it into the same downstream clustering step
 - Clusters with `edgelist-to-clusters.py` using connected components (single-linkage)
 - Default thresholds: 95% ANI, 50% alignment fraction (relaxed mode: max of ref/query AF must pass)
 - Dot plots (`--generate_dotplots`): Only available with nucmer backend (default format: interactive HTML via gnuplot canvas terminal). Auxiliary files (`.gp`, `.fplot`, `.rplot`) are archived automatically.
 
+**How each backend computes ANI and alignment fraction:**
+
+Both backends populate the same three metrics — ANI, AF_reference, and AF_query — but they derive them differently:
+
+| Metric | skani | nucmer |
+|--------|-------|--------|
+| **ANI** | Estimated from k-mer sparse chaining — matching k-mers between genomes are chained into approximate alignments and their aggregate identity is estimated without full base-level alignment | Exact nucleotide-level identity from `dnadiff` `AvgIdentity`, computed over aligned regions. By default uses the **1-to-1** mapping (best bidirectional non-overlapping alignments, more conservative). The alternative **M-to-M** (many-to-many, allows overlapping alignments, more permissive) can be selected with `--nucmer_identity_type M-to-M` |
+| **AF_reference** | Fraction of the reference genome covered by matched k-mer chains | Fraction of the reference genome's total bases covered by nucmer alignments, from the `AlignedBases` percentage in dnadiff's `[Bases]` section |
+| **AF_query** | Fraction of the query genome covered by matched k-mer chains | Fraction of the query genome's total bases covered by nucmer alignments, from the `AlignedBases` percentage in dnadiff's `[Bases]` section |
+
+**Pipeline stages per backend:**
+
+*skani backend* (`-G skani`, default):
+1. `skani triangle` — computes all-vs-all ANI in a single multi-threaded operation, outputting ANI and alignment fractions directly
+2. Post-processing — extracts the first 5 columns and converts filepaths to genome IDs
+
+*nucmer backend* (`-G nucmer`):
+1. `nucmer` — aligns each genome pair using maximal unique matches (MUMs) to produce a `.delta` alignment file
+2. `dnadiff` — processes each `.delta` file to compute summary statistics (`.report`), including `AvgIdentity` and `AlignedBases`
+3. Report parsing — extracts ANI from `AvgIdentity` (1-to-1 or M-to-M section) and alignment fractions from `AlignedBases` (top-level `[Bases]` section)
+
+After either backend produces the ANI edge list, the downstream steps are identical: threshold filtering and connected-component clustering via `edgelist-to-clusters.py`.
+
 **Protein clustering:**
-- Uses MMseqs2 easy-cluster
+- Two algorithms available via `-P`/`--protein_clustering_algorithm`:
+  - `mmseqs-cluster` (default): MMseqs2 easy-cluster
+  - `mmseqs-linclust`: MMseqs2 easy-linclust (faster, less sensitive)
 - Per-pangenome clustering prevents inflation of orthogroup sizes
 - Default: 50% identity, 80% coverage (bidirectional)
 
