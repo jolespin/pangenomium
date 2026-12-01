@@ -135,11 +135,24 @@ pangenomium cluster-proteins \
   --minimum_identity_threshold 50.0
 ```
 
+When `--proteins_to_genomes` is provided, a boolean prevalence table is generated. Add `--generate_upsetplots` to also produce an UpSet plot:
+
+```bash
+pangenomium cluster-proteins \
+  -i proteins.faa \
+  -o OUTPUT_DIR \
+  --proteins_to_genomes proteins_to_genomes.tsv \
+  --generate_upsetplots \
+  --upsetplot_format pdf
+```
+
 **Outputs:**
 - `protein_clusters.tsv.gz` - Protein to orthogroup assignments
 - `serialization/protein_clusters.graph.pkl.gz` - NetworkX graph
 - `serialization/protein_clusters.dict.pkl.gz` - Dictionary mapping
 - `representatives/protein_representatives.tsv.gz` - Representative sequences
+- `pangenome_prevalence_table.tsv.gz` - Boolean prevalence matrix (only with `--proteins_to_genomes`)
+- `pangenome_upsetplots/` - UpSet plots (only with `--generate_upsetplots`)
 
 ### cluster-proteins-from-pangenomes
 
@@ -156,9 +169,21 @@ pangenomium cluster-proteins-from-pangenomes \
 
 **Alternative input:** Direct pangenome manifest with `-i` instead of `-g` and `-c`.
 
+Add `--generate_upsetplots` to produce UpSet plots for each pangenome:
+
+```bash
+pangenomium cluster-proteins-from-pangenomes \
+  -g genomes_table.tsv \
+  -c genomes_to_pangenomes.tsv.gz \
+  -o OUTPUT_DIR \
+  --generate_upsetplots \
+  --upsetplot_format pdf
+```
+
 **Outputs:**
 - `output/proteins_to_orthologs.tsv.gz` - All protein to orthogroup assignments
 - `output/pangenome_prevalence_tables/` - Per-pangenome prevalence matrices (genome × orthogroup)
+- `output/pangenome_upsetplots/` - Per-pangenome UpSet plots (only with `--generate_upsetplots`)
 
 ### end-to-end
 
@@ -212,6 +237,7 @@ Comprehensive outputs in `output/`:
 - `protein_clusters.tsv.gz` - Protein metadata with orthogroup assignments
 - `identifiers.tsv.gz` - All identifier mappings
 - `pangenome_prevalence_tables/` - Prevalence matrices for each pangenome
+- `pangenome_upsetplots/` - UpSet plots for each pangenome (only with `--generate_upsetplots`)
 - `representatives.faa` - Representative protein sequences
 - `core_pangenomes/` - Core pangenome sequences per cluster
 - `serialization/` - Graph and dictionary objects
