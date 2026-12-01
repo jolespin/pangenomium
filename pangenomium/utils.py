@@ -78,6 +78,34 @@ def setup_logger(log_directory=None, log_filename="pangenomium.log"):
     
     return logger
 
+def get_protein_cluster_prevalence(df_input):
+    """Generate genome × protein_cluster prevalence matrix
+
+    Args:
+        df_input: DataFrame with 3 columns [id_genome, id_protein, id_protein_cluster]
+
+    Returns:
+        DataFrame with genomes as rows, protein clusters as columns, integer counts as values
+    """
+    import numpy as np
+    import pandas as pd
+
+    genomes = sorted(df_input.iloc[:, 0].unique())
+    clusters = sorted(df_input.iloc[:, 2].unique())
+
+    A = np.zeros((len(genomes), len(clusters)), dtype=int)
+
+    for _, (id_genome, id_protein, id_cluster) in df_input.iterrows():
+        i = genomes.index(id_genome)
+        j = clusters.index(id_cluster)
+        A[i, j] += 1
+
+    df_output = pd.DataFrame(A, index=genomes, columns=clusters)
+    df_output.index.name = "id_genome"
+    df_output.columns.name = "id_protein_cluster"
+
+    return df_output
+
 def print_header(version, n_jobs, additional_info=None):
     """Print standard configuration header using loguru
     

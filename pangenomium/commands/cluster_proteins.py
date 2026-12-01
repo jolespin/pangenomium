@@ -9,7 +9,7 @@ from multiprocessing import cpu_count
 from loguru import logger
 from pyexeggutor import RunShellCommand, format_header
 from .. import __version__
-from ..utils import setup_directories, setup_logger, print_header
+from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence
 
 def parse_input(input_path, directories):
     """Parse input as either single FASTA or list of FASTAs, autodetecting format
@@ -111,6 +111,7 @@ def register_parser(subparsers):
         help="Input: protein FASTA file OR list of protein FASTA files (one per line) [Default: stdin]"
     )
     parser_io.add_argument("-o", "--output_directory", type=str, default="pangenomium_output/protein_clustering", help="Output directory [Default: pangenomium_output/protein_clustering]")
+    parser_io.add_argument("--proteins_to_genomes", type=str, default=None, help="Headerless 2-column TSV mapping protein IDs to genome IDs (optional, recommended). When provided, generates a pangenome prevalence table (genomes × protein clusters). [Default: None]")
     
     # Utility arguments
     parser_utility = parser.add_argument_group('Utility arguments')
@@ -262,6 +263,60 @@ def run(args):
     ).run()
     step.check_status()
     logger.info("")
+
+    # ====================================
+    # Step 3: Generate pangenome table
+    # ====================================
+    if args.proteins_to_genomes:
+        import pandas as pd
+
+        logger.info("="*80)
+        logger.info("Step 3: Generating pangenome prevalence table")
+        logger.info("="*80)
+
+        logger.info(f"Loading protein-to-genome mapping: {args.proteins_to_genomes}")
+        df_mapping = pd.read_csv(args.proteins_to_genomes, sep="\t", header=None, names=["id_protein", "id_genome"])
+        logger.info(f"  Proteins with genome mapping: {len(df_mapping):,}")
+        logger.info(f"  Genomes: {df_mapping['id_genome'].nunique():,}")
+
+        logger.info(f"Loading protein clusters: {protein_clusters}")
+        df_clusters = pd.read_csv(protein_clusters, sep="\t", header=None, names=["id_protein", "id_protein_cluster"])
+        logger.info(f"  Proteins with cluster assignment: {len(df_clusters):,}")
+        logger.info(f"  Protein clusters: {df_clusters['id_protein_cluster'].nunique():,}")
+
+        df_merged = pd.merge(df_mapping, df_clusters, on="id_protein", how="inner")
+
+        n_unmapped = len(df_clusters) - len(df_merged)
+        n_unclustered = len(df_mapping) - len(df_merged)
+        logger.info(f"  Proteins without cluster assignment: {n_unclustered:,}")
+        logger.info(f"  Proteins without genome mapping: {n_unmapped:,}")
+        if n_unmapped > 0:
+            logger.warning(f"  {n_unmapped:,} clustered proteins have no genome mapping and will be excluded from the prevalence table")
+        if n_unclustered > 0:
+            logger.warning(f"  {n_unclustered:,} mapped proteins have no cluster assignment and will be excluded from the prevalence table")
+
+        df_prevalence = get_protein_cluster_prevalence(df_merged[["id_genome", "id_protein", "id_protein_cluster"]])
+        df_prevalence_boolean = df_prevalence > 0
+
+        pangenome_table = os.path.join(directories["output"], "pangenome_table.tsv.gz")
+        df_prevalence_boolean.to_csv(pangenome_table, sep="\t")
+        logger.info(f"  Pangenome table written: {pangenome_table}")
+        logger.info(f"  Shape: {df_prevalence_boolean.shape[0]} genomes × {df_prevalence_boolean.shape[1]} protein clusters")
+        logger.info("")
+
+    # Cleanup intermediate files
+    if not args.keep_temporary:
+        concatenated_fasta = os.path.join(directories["intermediate"], "concatenated_proteins.faa")
+        if os.path.exists(concatenated_fasta):
+            logger.info(f"Removing intermediate file: {concatenated_fasta}")
+            os.remove(concatenated_fasta)
+
+        if os.path.exists(protein_edgelist):
+            logger.info(f"Gzipping intermediate file: {protein_edgelist}")
+            with open(protein_edgelist, 'rb') as f_in:
+                with gzip.open(protein_edgelist + '.gz', 'wb') as f_out:
+                    shutil.copyfileobj(f_in, f_out)
+            os.remove(protein_edgelist)
 
     # Cleanup temporary directories
     if not args.keep_temporary and os.path.exists(directories["tmp"]):
