@@ -4,6 +4,7 @@ import sys
 import os
 import re
 import gzip
+import shlex
 import shutil
 import tarfile
 import subprocess
@@ -414,8 +415,8 @@ def run_nucmer_all_vs_all(genome_id_to_filepath, work_dir, output_edgelist,
             if result is not None:
                 results.append(result)
 
-    df_edges = pd.DataFrame(results, columns=["id_ref", "id_qry", "ANI", "AF_ref", "AF_query"])
-    df_edges.to_csv(output_edgelist, sep="\t", index=False, header=False)
+    df_edges = pd.DataFrame(results, columns=["id_reference", "id_query", "ANI", "AF_reference", "AF_query"])
+    df_edges.to_csv(output_edgelist, sep="\t", index=False)
     logger.info(f"Wrote {len(results)} edges to {output_edgelist}")
 
     return df_edges
@@ -532,7 +533,7 @@ def register_parser(subparsers):
 
     # Algorithm selection
     parser_algorithm = parser.add_argument_group('Algorithm selection')
-    parser_algorithm.add_argument("--genome_clustering_algorithm", type=str, default="skani",
+    parser_algorithm.add_argument("-G", "--genome_clustering_algorithm", type=str, default="skani",
         choices=["skani", "nucmer"],
         help="Algorithm for genome clustering:\n"
              "  skani:   Fast ANI via skani triangle (default)\n"
@@ -651,7 +652,7 @@ def run(args):
     logger.info("")
 
     # Paths used by both branches
-    ani_edgelist_processed = os.path.join(directories["intermediate"], "ani_edgelist_processed.tsv")
+    ani_edgelist_processed = os.path.join(directories["intermediate"], "ani_edgelist_processed.tsv.gz")
     nucmer_work_dir = os.path.join(directories["intermediate"], "nucmer_results")
 
     # ==========================================
@@ -700,10 +701,13 @@ def run(args):
         step.check_status()
         logger.info("")
 
-        # Preprocess skani output: extract first 5 columns and remove header
-        logger.info("Preprocessing skani output (extracting columns 1-5)")
+        # Preprocess skani output: extract first 5 columns, convert filepaths to genome IDs
+        logger.info("Preprocessing skani output (extracting columns 1-5, converting filepaths to genome IDs)")
         df_ani = pd.read_csv(ani_edgelist, sep="\t", usecols=[0,1,2,3,4])
-        df_ani.to_csv(ani_edgelist_processed, sep="\t", index=False, header=False)
+        df_ani.columns = ["id_reference", "id_query", "ANI", "AF_reference", "AF_query"]
+        df_ani["id_reference"] = df_ani["id_reference"].map(get_basename_from_filepath)
+        df_ani["id_query"] = df_ani["id_query"].map(get_basename_from_filepath)
+        df_ani.to_csv(ani_edgelist_processed, sep="\t", index=False)
         logger.info(f"Processed: {df_ani.shape[0]} edges")
         logger.info("")
 
@@ -732,6 +736,11 @@ def run(args):
 
         logger.info("")
 
+    # Copy ANI edge list (with header) to output directory
+    ani_edgelist_output = os.path.join(directories["output"], "ani_edgelist.tsv.gz")
+    shutil.copy2(ani_edgelist_processed, ani_edgelist_output)
+    logger.info(f"ANI edge list: {ani_edgelist_output}")
+
     # ========================
     # Step 2: Compile clusters
     # ========================
@@ -741,9 +750,9 @@ def run(args):
 
     genome_clusters = os.path.join(directories["output"], "genomes_to_pangenomes.tsv.gz")
 
-    cmd = [
+    edgelist_cmd = [
         "edgelist-to-clusters.py",
-        "-i", ani_edgelist_processed,
+        "-i", "stdin",
         "-o", genome_clusters,
         "-t", str(args.ani_threshold),
         "-a", str(args.minimum_af),
@@ -757,18 +766,20 @@ def run(args):
         "-r", os.path.join(directories["output"], "representatives", "genome_representatives.tsv.gz"),
     ]
 
-    # skani outputs filepaths in the edge list; nucmer outputs genome IDs directly
-    if args.genome_clustering_algorithm == "skani":
-        cmd.append("--basename")
-
     if args.cluster_suffix:
-        cmd.extend(["--cluster_suffix", args.cluster_suffix])
+        edgelist_cmd.extend(["--cluster_suffix", args.cluster_suffix])
 
     if args.no_singletons:
-        cmd.append("--no_singletons")
+        edgelist_cmd.append("--no_singletons")
 
     if args.identifiers:
         logger.warning("Ignoring --identifiers argument, using auto-generated identifiers list")
+
+    # Decompress, skip header, and pipe to edgelist-to-clusters.py
+    cmd = "gzip -d -c {} | tail -n +2 | {}".format(
+        shlex.quote(ani_edgelist_processed),
+        shlex.join(edgelist_cmd),
+    )
 
     step = RunShellCommand(
         command=cmd,
@@ -787,18 +798,17 @@ def run(args):
         logger.info("="*80)
 
         # Read the edge list and filter by thresholds
-        df_edges = pd.read_csv(ani_edgelist_processed, sep="\t", header=None,
-                               names=["id_1", "id_2", "ANI", "AF_ref", "AF_query"])
+        df_edges = pd.read_csv(ani_edgelist_processed, sep="\t")
 
         # Apply threshold filtering (same logic as edgelist-to-clusters.py)
         mask_ani = df_edges["ANI"] >= args.ani_threshold
         if args.af_mode == "relaxed":
-            mask_af = df_edges[["AF_ref", "AF_query"]].max(axis=1) >= args.minimum_af
+            mask_af = df_edges[["AF_reference", "AF_query"]].max(axis=1) >= args.minimum_af
         else:
-            mask_af = (df_edges["AF_ref"] >= args.minimum_af) & (df_edges["AF_query"] >= args.minimum_af)
+            mask_af = (df_edges["AF_reference"] >= args.minimum_af) & (df_edges["AF_query"] >= args.minimum_af)
 
         df_passing = df_edges[mask_ani & mask_af]
-        passing_pairs = list(zip(df_passing["id_1"], df_passing["id_2"]))
+        passing_pairs = list(zip(df_passing["id_reference"], df_passing["id_query"]))
 
         if len(passing_pairs) > 0:
             # Decompress genomes if needed (for nucmer to generate delta files)

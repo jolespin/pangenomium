@@ -157,7 +157,7 @@ def register_parser(subparsers):
 
     # Genome clustering arguments
     parser_genome = parser.add_argument_group('Genome clustering arguments')
-    parser_genome.add_argument("--genome_clustering_algorithm", type=str, default="skani",
+    parser_genome.add_argument("-G", "--genome_clustering_algorithm", type=str, default="skani",
         choices=["skani", "nucmer"],
         help="Algorithm for genome clustering:\n"
              "  skani:   Fast ANI via skani triangle (default)\n"
@@ -180,7 +180,7 @@ def register_parser(subparsers):
     
     # Protein clustering arguments
     parser_protein = parser.add_argument_group('Protein clustering arguments')
-    parser_protein.add_argument("-a", "--algorithm", type=str, default="mmseqs-cluster", choices=["mmseqs-cluster", "mmseqs-linclust"], help="Algorithm [Default: mmseqs-cluster]")
+    parser_protein.add_argument("-P", "--protein_clustering_algorithm", type=str, default="mmseqs-cluster", choices=["mmseqs-cluster", "mmseqs-linclust"], help="Algorithm [Default: mmseqs-cluster]")
     parser_protein.add_argument("-t", "--minimum_identity_threshold", type=float, default=50.0, help="Identity threshold [Default: 50.0]")
     parser_protein.add_argument("--minimum_coverage_threshold", type=float, default=0.8, help="Coverage threshold [Default: 0.8]")
     parser_protein.add_argument("--separator", type=str, default="_", help="Separator between genome and protein cluster IDs [Default: '_']")
@@ -414,7 +414,7 @@ def run(args):
             "-o", protein_clustering_dir,
             "--n_threads_per_task", str(args.n_threads_mmseqs_per_task),
             "--n_concurrent_tasks", str(args.n_concurrent_mmseqs_tasks),
-            "-a", args.algorithm,
+            "-P", args.protein_clustering_algorithm,
             "-t", str(args.minimum_identity_threshold),
             "--minimum_coverage_threshold", str(args.minimum_coverage_threshold),
             "--separator", args.separator,
@@ -833,9 +833,16 @@ def generate_comprehensive_output(genome_data, genome_clusters_file, protein_clu
         df_proteins["id_protein_cluster"].to_frame().dropna(how="any", axis=0).to_csv(
             os.path.join(directories["output"], "proteins_to_orthologs.tsv.gz"), sep="\t", header=None)
     
+    # Copy ANI edge list from genome clustering output
+    logger.info("Copying ANI edge list...")
+    genome_clustering_dir = os.path.join(directories["project"], "genome_clustering")
+    src_edgelist = os.path.join(genome_clustering_dir, "output", "ani_edgelist.tsv.gz")
+    if os.path.exists(src_edgelist):
+        dst_edgelist = os.path.join(directories["output"], "ani_edgelist.tsv.gz")
+        os.system(f"cp {src_edgelist} {dst_edgelist}")
+
     # Copy serialization files from clustering directories
     logger.info("Copying serialization files...")
-    genome_clustering_dir = os.path.join(directories["project"], "genome_clustering")
     
     # For VEBA mode with organism types, use organism prefix
     if args.mode == "veba":

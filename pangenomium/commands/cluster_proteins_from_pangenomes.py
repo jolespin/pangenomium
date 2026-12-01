@@ -158,7 +158,7 @@ def register_parser(subparsers):
     
     # MMseqs2 arguments
     parser_mmseqs = parser.add_argument_group('MMseqs2 arguments')
-    parser_mmseqs.add_argument("-a", "--algorithm", type=str, default="mmseqs-cluster", choices=["mmseqs-cluster", "mmseqs-linclust"], help="Algorithm [Default: mmseqs-cluster]")
+    parser_mmseqs.add_argument("-P", "--protein_clustering_algorithm", type=str, default="mmseqs-cluster", choices=["mmseqs-cluster", "mmseqs-linclust"], help="Algorithm [Default: mmseqs-cluster]")
     parser_mmseqs.add_argument("-t", "--minimum_identity_threshold", type=float, default=50.0, help="Identity threshold [Default: 50.0]")
     parser_mmseqs.add_argument("--minimum_coverage_threshold", type=float, default=0.8, help="Coverage threshold [Default: 0.8]")
     parser_mmseqs.add_argument("--mmseqs2_options", type=str, default="", help="Additional MMseqs2 options")
@@ -318,7 +318,7 @@ def run(args):
     
     # Process each pangenome
     all_cluster_files = []
-    algorithm = "easy-cluster" if args.algorithm == "mmseqs-cluster" else "easy-linclust"
+    algorithm = "easy-cluster" if args.protein_clustering_algorithm == "mmseqs-cluster" else "easy-linclust"
     
     # Use parallel execution if n_concurrent_tasks > 1
     if args.n_concurrent_tasks > 1:
