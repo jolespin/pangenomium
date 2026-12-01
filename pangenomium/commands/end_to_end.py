@@ -5,6 +5,7 @@ import os
 import argparse
 import gzip
 from collections import defaultdict, OrderedDict
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing import cpu_count
 import numpy as np
 import pandas as pd
@@ -131,6 +132,7 @@ def register_parser(subparsers):
     parser_utility.add_argument("--n_threads_mmseqs_per_task", type=int, default=1, help="Threads per MMseqs2 task [Default: 1]")
     parser_utility.add_argument("--n_concurrent_mmseqs_tasks", type=int, default=1, help="Number of pangenomes to process in parallel [Default: 1]")
     parser_utility.add_argument("--n_concurrent_nucmer_tasks", type=int, default=1, help="Concurrent nucmer pairwise comparisons [Default: 1]")
+    parser_utility.add_argument("--n_concurrent_prevalence_tasks", type=int, default=1, help="Concurrent pangenome prevalence table computations in Step 5 [Default: 1]")
     parser_utility.add_argument("--keep_temporary", action="store_true", help="Keep temporary directories (default: remove after completion)")
 
     # Genome clustering arguments
@@ -181,6 +183,47 @@ def register_parser(subparsers):
     return parser
 
 
+def _analyze_pangenome(id_genomecluster, df_group, minimum_core_prevalence, prevalence_tables_dir):
+    """Analyze a single pangenome: prevalence matrix, core/singleton detection, representatives."""
+    df_subset = df_group.reset_index()[["id_genome", "id_protein", "id_protein_cluster"]]
+    df_prevalence = get_protein_cluster_prevalence(df_subset)
+
+    prevalence_file = os.path.join(prevalence_tables_dir, f"{id_genomecluster}.tsv.gz")
+    df_prevalence.to_csv(prevalence_file, sep="\t")
+
+    df_prevalence_binary = df_prevalence > 0
+    number_of_genomes_detected = df_prevalence_binary.sum(axis=0)
+    ratio_of_genomes_detected = df_prevalence_binary.mean(axis=0)
+
+    core_proteinclusters = ratio_of_genomes_detected[ratio_of_genomes_detected >= minimum_core_prevalence].index
+    singleton_proteinclusters = number_of_genomes_detected[number_of_genomes_detected == 1].index
+
+    number_of_singletons = None
+    ratio_of_singletons = None
+    if df_prevalence.shape[0] > 1:
+        singleton_prevalence = df_prevalence_binary.loc[:, singleton_proteinclusters]
+        number_of_singletons = singleton_prevalence.sum(axis=1)
+        ratio_of_singletons = number_of_singletons / df_prevalence_binary.sum(axis=1)
+
+    representatives = {}
+    for id_proteincluster in df_subset["id_protein_cluster"].unique():
+        if pd.isnull(id_proteincluster):
+            continue
+        proteins_in_cluster = df_subset[df_subset["id_protein_cluster"] == id_proteincluster]["id_protein"]
+        representatives[id_proteincluster] = proteins_in_cluster.iloc[0]
+
+    return {
+        "id_genomecluster": id_genomecluster,
+        "number_of_genomes_detected": number_of_genomes_detected.to_dict(),
+        "ratio_of_genomes_detected": ratio_of_genomes_detected.to_dict(),
+        "core_proteinclusters": set(core_proteinclusters),
+        "singleton_proteinclusters": set(singleton_proteinclusters),
+        "number_of_singletons": number_of_singletons,
+        "ratio_of_singletons": ratio_of_singletons,
+        "representatives": representatives,
+    }
+
+
 def run(args):
     """Execute end-to-end command with comprehensive output generation"""
     
@@ -193,6 +236,8 @@ def run(args):
         args.n_concurrent_mmseqs_tasks = cpu_count()
     if args.n_concurrent_nucmer_tasks == -1:
         args.n_concurrent_nucmer_tasks = cpu_count()
+    if args.n_concurrent_prevalence_tasks == -1:
+        args.n_concurrent_prevalence_tasks = cpu_count()
 
     assert 0 < args.minimum_core_prevalence <= 1.0, "--minimum_core_prevalence must be (0.0, 1.0]"
 
@@ -204,7 +249,7 @@ def run(args):
     directories = setup_directories(args.output_directory)
     
     # Create all output subdirectories
-    os.makedirs(os.path.join(directories["output"], "pangenome_tables"), exist_ok=True)
+    os.makedirs(os.path.join(directories["output"], "pangenome_prevalence_tables"), exist_ok=True)
     os.makedirs(os.path.join(directories["output"], "serialization"), exist_ok=True)
     os.makedirs(os.path.join(directories["output"], "representatives"), exist_ok=True)
     if not args.no_core_sequences:
@@ -640,7 +685,31 @@ def generate_comprehensive_output(genome_data, genome_clusters_file, protein_clu
         
         # Generate prevalence tables and analyze core/singletons
         logger.info("Generating prevalence tables and analyzing core pangenomes...")
-        
+
+        pangenome_groups = {k: v for k, v in df_proteins.groupby("id_genome_cluster") if not pd.isnull(k)}
+        prevalence_tables_dir = os.path.join(directories["output"], "pangenome_prevalence_tables")
+
+        if args.n_concurrent_prevalence_tasks > 1:
+            logger.info(f"Processing {len(pangenome_groups)} pangenomes with {args.n_concurrent_prevalence_tasks} concurrent tasks")
+            with ProcessPoolExecutor(max_workers=args.n_concurrent_prevalence_tasks) as executor:
+                future_to_id = {
+                    executor.submit(_analyze_pangenome, k, v, args.minimum_core_prevalence, prevalence_tables_dir): k
+                    for k, v in pangenome_groups.items()
+                }
+                results = []
+                for future in tqdm(as_completed(future_to_id), total=len(pangenome_groups),
+                                  desc="Analyzing pangenomes", unit="pangenome"):
+                    pangenome_id = future_to_id[future]
+                    try:
+                        results.append(future.result())
+                    except Exception as exc:
+                        logger.error(f"Pangenome {pangenome_id} generated an exception: {exc}")
+                        raise
+        else:
+            results = []
+            for k, v in tqdm(pangenome_groups.items(), desc="Analyzing pangenomes", unit="pangenome"):
+                results.append(_analyze_pangenome(k, v, args.minimum_core_prevalence, prevalence_tables_dir))
+
         genome_to_number_of_singletons = []
         genome_to_ratio_of_singletons = []
         protein_to_number_of_genomes_detected = {}
@@ -648,52 +717,18 @@ def generate_comprehensive_output(genome_data, genome_clusters_file, protein_clu
         genomecluster_to_corepangenome = {}
         genomecluster_to_singletons = {}
         proteincluster_to_representative = {}
-        
-        for id_genomecluster, df in tqdm(df_proteins.groupby("id_genome_cluster"), 
-                                        desc="Analyzing pangenomes", unit="pangenome"):
-            if pd.isnull(id_genomecluster):
-                continue
-            
-            # Prevalence matrix
-            df_subset = df.reset_index()[["id_genome", "id_protein", "id_protein_cluster"]]
-            df_prevalence = get_protein_cluster_prevalence(df_subset)
-            
-            # Write prevalence table
-            prevalence_file = os.path.join(directories["output"], "pangenome_tables", f"{id_genomecluster}.tsv.gz")
-            df_prevalence.to_csv(prevalence_file, sep="\t")
-            
-            # Detected/Not-detected analysis
-            df_prevalence_binary = df_prevalence > 0
-            number_of_genomes_detected = df_prevalence_binary.sum(axis=0)
-            ratio_of_genomes_detected = df_prevalence_binary.mean(axis=0)
-            protein_to_number_of_genomes_detected.update(number_of_genomes_detected.to_dict())
-            protein_to_ratio_of_genomes_detected.update(ratio_of_genomes_detected.to_dict())
-            
-            # Core pangenome
-            core_proteinclusters = ratio_of_genomes_detected[ratio_of_genomes_detected >= args.minimum_core_prevalence].index
-            genomecluster_to_corepangenome[id_genomecluster] = set(core_proteinclusters)
-            
-            # Singletons
-            singleton_proteinclusters = number_of_genomes_detected[number_of_genomes_detected == 1].index
-            genomecluster_to_singletons[id_genomecluster] = set(singleton_proteinclusters)
-            
-            # Count singletons per genome (only for clusters with >1 genome)
-            if df_prevalence.shape[0] > 1:
-                singleton_prevalence = df_prevalence_binary.loc[:, singleton_proteinclusters]
-                number_of_singletons = singleton_prevalence.sum(axis=1)
-                ratio_of_singletons = number_of_singletons / df_prevalence_binary.sum(axis=1)
-                genome_to_number_of_singletons.append(number_of_singletons)
-                genome_to_ratio_of_singletons.append(ratio_of_singletons)
-            
-            # Get representatives (protein with highest connectivity in cluster)
-            for id_proteincluster in df_subset["id_protein_cluster"].unique():
-                if pd.isnull(id_proteincluster):
-                    continue
-                proteins_in_cluster = df_subset[df_subset["id_protein_cluster"] == id_proteincluster]["id_protein"]
-                # For now, just use the first protein as representative
-                # TODO: Could calculate connectivity if we had the graph
-                proteincluster_to_representative[id_proteincluster] = proteins_in_cluster.iloc[0]
-        
+
+        for result in results:
+            id_gc = result["id_genomecluster"]
+            protein_to_number_of_genomes_detected.update(result["number_of_genomes_detected"])
+            protein_to_ratio_of_genomes_detected.update(result["ratio_of_genomes_detected"])
+            genomecluster_to_corepangenome[id_gc] = result["core_proteinclusters"]
+            genomecluster_to_singletons[id_gc] = result["singleton_proteinclusters"]
+            if result["number_of_singletons"] is not None:
+                genome_to_number_of_singletons.append(result["number_of_singletons"])
+                genome_to_ratio_of_singletons.append(result["ratio_of_singletons"])
+            proteincluster_to_representative.update(result["representatives"])
+
         # Add singleton statistics to genome table
         if genome_to_number_of_singletons:
             df_genomes["number_of_singleton_protein_clusters"] = pd.concat(genome_to_number_of_singletons).reindex(df_genomes.index).astype("Int64")

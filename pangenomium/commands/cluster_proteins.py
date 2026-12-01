@@ -265,7 +265,7 @@ def run(args):
     logger.info("")
 
     # ====================================
-    # Step 3: Generate pangenome table
+    # Step 3: Generate pangenome prevalence table
     # ====================================
     if args.proteins_to_genomes:
         import pandas as pd
@@ -298,9 +298,9 @@ def run(args):
         df_prevalence = get_protein_cluster_prevalence(df_merged[["id_genome", "id_protein", "id_protein_cluster"]])
         df_prevalence_boolean = df_prevalence > 0
 
-        pangenome_table = os.path.join(directories["output"], "pangenome_table.tsv.gz")
-        df_prevalence_boolean.to_csv(pangenome_table, sep="\t")
-        logger.info(f"  Pangenome table written: {pangenome_table}")
+        pangenome_prevalence_table = os.path.join(directories["output"], "pangenome_prevalence_table.tsv.gz")
+        df_prevalence_boolean.to_csv(pangenome_prevalence_table, sep="\t")
+        logger.info(f"  Pangenome prevalence table written: {pangenome_prevalence_table}")
         logger.info(f"  Shape: {df_prevalence_boolean.shape[0]} genomes × {df_prevalence_boolean.shape[1]} protein clusters")
         logger.info("")
 

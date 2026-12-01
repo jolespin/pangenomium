@@ -241,7 +241,7 @@ def process_pangenome(pangenome_id, protein_data, protein_to_genome, args, direc
     df_prevalence = get_protein_cluster_prevalence(df_clusters[["id_genome", "id_protein", "id_protein_cluster"]])
     
     # Save prevalence table
-    prevalence_file = os.path.join(directories["output"], "pangenome_tables", f"{pangenome_id}.tsv.gz")
+    prevalence_file = os.path.join(directories["output"], "pangenome_prevalence_tables", f"{pangenome_id}.tsv.gz")
     df_prevalence.to_csv(prevalence_file, sep="\t")
     
     # Clean up pangenome-specific tmp directory
@@ -271,8 +271,8 @@ def run(args):
     # Setup directories with command-specific subdirectory
     directories = setup_directories(args.output_directory, subdirectory="pangenome_protein_clustering")
     
-    # Create pangenome_tables subdirectory for prevalence matrices
-    os.makedirs(os.path.join(directories["output"], "pangenome_tables"), exist_ok=True)
+    # Create pangenome_prevalence_tables subdirectory for prevalence matrices
+    os.makedirs(os.path.join(directories["output"], "pangenome_prevalence_tables"), exist_ok=True)
     
     # Setup logger
     setup_logger(directories["log"], "cluster_proteins_from_pangenomes.log")
