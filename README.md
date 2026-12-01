@@ -329,6 +329,7 @@ After either backend produces the ANI edge list, the downstream steps are identi
 - Genome clustering (skani): Multi-threaded via `--n_threads`
 - Genome clustering (nucmer): Concurrent pairwise comparisons via `--n_concurrent_nucmer_tasks`, each using `--n_threads` threads
 - Protein clustering: Multiple concurrent MMseqs2 jobs, each multi-threaded
+- Prevalence tables: Concurrent pangenome analysis via `--n_concurrent_prevalence_tasks` in `end-to-end`
 
 ## Common Workflows
 
@@ -340,7 +341,8 @@ pangenomium end-to-end \
   -o pangenome_analysis \
   --n_threads_ani 16 \
   --n_concurrent_mmseqs_tasks 8 \
-  --n_threads_mmseqs_per_task 4
+  --n_threads_mmseqs_per_task 4 \
+  --n_concurrent_prevalence_tasks 8
 ```
 
 ### Manual two-step workflow
