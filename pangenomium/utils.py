@@ -106,6 +106,120 @@ def get_protein_cluster_prevalence(df_input):
 
     return df_output
 
+def _patch_upsetplot_cow_compat():
+    """Patch upsetplot 0.9.0 for pandas ≥3.0 Copy-on-Write compatibility."""
+    import upsetplot.plotting as _up
+    if getattr(_up, "_cow_patched", False):
+        return
+    _orig = _up.UpSet.plot_matrix
+    import numpy as np
+    import pandas as pd
+
+    def _plot_matrix_fixed(self, ax):
+        ax = self._reorient(ax)
+        data = self.intersections
+        n_cats = data.index.nlevels
+        inclusion = data.index.to_frame().values
+        styles = [
+            [
+                self.subset_styles[i]
+                if inclusion[i, j]
+                else {"facecolor": self._other_dots_color, "linewidth": 0}
+                for j in range(n_cats)
+            ]
+            for i in range(len(data))
+        ]
+        styles = sum(styles, [])
+        style_columns = {
+            "facecolor": "facecolors",
+            "edgecolor": "edgecolors",
+            "linewidth": "linewidths",
+            "linestyle": "linestyles",
+            "hatch": "hatch",
+        }
+        styles = (
+            pd.DataFrame(styles)
+            .reindex(columns=style_columns.keys())
+            .astype({"facecolor": "O", "edgecolor": "O", "linewidth": float, "linestyle": "O", "hatch": "O"})
+        )
+        styles["linewidth"] = styles["linewidth"].fillna(1)
+        styles["facecolor"] = styles["facecolor"].fillna(self._facecolor)
+        styles["edgecolor"] = styles["edgecolor"].fillna(styles["facecolor"])
+        styles["linestyle"] = styles["linestyle"].fillna("solid")
+        del styles["hatch"]
+
+        x = np.repeat(np.arange(len(data)), n_cats)
+        y = np.tile(np.arange(n_cats), len(data))
+
+        if self._element_size is not None:
+            s = (self._element_size * 0.35) ** 2
+        else:
+            s = 200
+        ax.scatter(
+            *self._swapaxes(x, y),
+            s=s,
+            zorder=10,
+            **{v: styles[k].to_numpy() for k, v in style_columns.items() if k in styles.columns},
+        )
+
+        if self._element_size is not None:
+            line_width = 0.6 * s**0.5
+        else:
+            line_width = 1
+        for i in range(len(data)):
+            if not inclusion[i].any():
+                continue
+            active = np.where(inclusion[i])[0]
+            ax.plot(
+                *self._swapaxes([i] * len(active), active),
+                lw=line_width,
+                color=self.subset_styles[i].get("edgecolor", self._facecolor),
+                zorder=5,
+            )
+
+        ax.set_frame_on(False)
+        ax.tick_params(axis="both", which="both", length=0)
+        ax.set_yticks(range(n_cats))
+        ax.set_yticklabels(data.index.names, rotation=0 if self._horizontal else -90)
+        ax.xaxis.set_visible(False)
+        ax.set_ylim((-1, n_cats))
+        ax.set_xlim((-0.5, len(data) - 0.5))
+
+    _up.UpSet.plot_matrix = _plot_matrix_fixed
+    _up._cow_patched = True
+
+
+def generate_upsetplot(df_prevalence, output_filepath):
+    """Generate an UpSet plot from a prevalence matrix.
+
+    Args:
+        df_prevalence: DataFrame with genomes as rows, protein clusters as columns (numeric values)
+        output_filepath: Full path for the output file (including extension)
+
+    Returns:
+        output_filepath on success, None if skipped
+    """
+    if df_prevalence.shape[0] < 2:
+        logger.warning(f"Skipping UpSet plot for {output_filepath}: need ≥2 genomes, got {df_prevalence.shape[0]}")
+        return None
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from upsetplot import from_indicators, UpSet
+
+    _patch_upsetplot_cow_compat()
+
+    df_boolean = (df_prevalence > 0).T
+    data = from_indicators(df_boolean)
+    upset = UpSet(data, subset_size="count")
+    upset.plot()
+    plt.savefig(output_filepath, bbox_inches="tight")
+    plt.close("all")
+
+    return output_filepath
+
+
 def print_header(version, n_jobs, additional_info=None):
     """Print standard configuration header using loguru
     

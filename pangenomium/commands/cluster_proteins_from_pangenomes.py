@@ -14,7 +14,7 @@ from tqdm import tqdm
 from loguru import logger
 from pyexeggutor import RunShellCommand, format_header, open_file_writer
 from .. import __version__
-from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence
+from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence, generate_upsetplot
 
 def parse_input(args, directories):
     """Parse pangenome manifest and prepare protein files"""
@@ -149,10 +149,15 @@ def register_parser(subparsers):
     parser_clustering.add_argument("--cluster_prefix_zfill", type=int, default=0, help="Prefix zfill [Default: 0]")
     parser_clustering.add_argument("--cluster_label_mode", type=str, default="md5", choices=["numeric", "random", "pseudo-random", "md5", "nodes"], help="Label mode [Default: md5]")
     parser_clustering.add_argument("--no_singletons", action="store_true", help="Exclude singletons")
-    
+
+    # Upset plot arguments
+    parser_upsetplot = parser.add_argument_group('Upset plot arguments')
+    parser_upsetplot.add_argument("--generate_upsetplots", action="store_true", help="Generate UpSet plots for pangenome prevalence tables")
+    parser_upsetplot.add_argument("--upsetplot_format", type=str, default="pdf", choices=["pdf", "png", "svg", "eps"], help="UpSet plot format [Default: pdf]")
+
     # Set the function to call
     parser.set_defaults(func=run)
-    
+
     return parser
 
 def process_pangenome(pangenome_id, protein_data, protein_to_genome, args, directories, algorithm):
@@ -243,7 +248,14 @@ def process_pangenome(pangenome_id, protein_data, protein_to_genome, args, direc
     # Save prevalence table
     prevalence_file = os.path.join(directories["output"], "pangenome_prevalence_tables", f"{pangenome_id}.tsv.gz")
     df_prevalence.to_csv(prevalence_file, sep="\t")
-    
+
+    # Generate UpSet plot
+    if args.generate_upsetplots:
+        upsetplot_filepath = os.path.join(directories["output"], "pangenome_upsetplots", f"{pangenome_id}.{args.upsetplot_format}")
+        result = generate_upsetplot(df_prevalence, upsetplot_filepath)
+        if result:
+            logger.info(f"  UpSet plot written: {upsetplot_filepath}")
+
     # Clean up pangenome-specific tmp directory
     if os.path.exists(pangenome_tmp):
         shutil.rmtree(pangenome_tmp, ignore_errors=True)
@@ -273,6 +285,10 @@ def run(args):
     
     # Create pangenome_prevalence_tables subdirectory for prevalence matrices
     os.makedirs(os.path.join(directories["output"], "pangenome_prevalence_tables"), exist_ok=True)
+
+    # Create pangenome_upsetplots subdirectory if needed
+    if args.generate_upsetplots:
+        os.makedirs(os.path.join(directories["output"], "pangenome_upsetplots"), exist_ok=True)
     
     # Setup logger
     setup_logger(directories["log"], "cluster_proteins_from_pangenomes.log")

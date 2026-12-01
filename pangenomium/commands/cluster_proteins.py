@@ -9,7 +9,7 @@ from multiprocessing import cpu_count
 from loguru import logger
 from pyexeggutor import RunShellCommand, format_header
 from .. import __version__
-from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence
+from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence, generate_upsetplot
 
 def parse_input(input_path, directories):
     """Parse input as either single FASTA or list of FASTAs, autodetecting format
@@ -120,6 +120,11 @@ def register_parser(subparsers):
     
     # MMseqs2 arguments
     parser_mmseqs = parser.add_argument_group('MMseqs2 arguments')
+    # Upset plot arguments
+    parser_upsetplot = parser.add_argument_group('Upset plot arguments')
+    parser_upsetplot.add_argument("--generate_upsetplots", action="store_true", help="Generate UpSet plots for pangenome prevalence tables")
+    parser_upsetplot.add_argument("--upsetplot_format", type=str, default="pdf", choices=["pdf", "png", "svg", "eps"], help="UpSet plot format [Default: pdf]")
+
     parser_mmseqs.add_argument("-P", "--protein_clustering_algorithm", type=str, default="mmseqs-cluster", choices=["mmseqs-cluster", "mmseqs-linclust"], help="Clustering algorithm [Default: mmseqs-cluster]")
     parser_mmseqs.add_argument("-t", "--minimum_identity_threshold", type=float, default=50.0, help="Identity threshold (0-100) [Default: 50.0]")
     parser_mmseqs.add_argument("-c", "--minimum_coverage_threshold", type=float, default=0.8, help="Coverage threshold (0-1) [Default: 0.8]")
@@ -302,6 +307,15 @@ def run(args):
         df_prevalence_boolean.to_csv(pangenome_prevalence_table, sep="\t")
         logger.info(f"  Pangenome prevalence table written: {pangenome_prevalence_table}")
         logger.info(f"  Shape: {df_prevalence_boolean.shape[0]} genomes × {df_prevalence_boolean.shape[1]} protein clusters")
+
+        if args.generate_upsetplots:
+            upsetplots_dir = os.path.join(directories["output"], "pangenome_upsetplots")
+            os.makedirs(upsetplots_dir, exist_ok=True)
+            upsetplot_filepath = os.path.join(upsetplots_dir, f"pangenome_prevalence_table.{args.upsetplot_format}")
+            result = generate_upsetplot(df_prevalence, upsetplot_filepath)
+            if result:
+                logger.info(f"  UpSet plot written: {upsetplot_filepath}")
+
         logger.info("")
 
     # Cleanup intermediate files
