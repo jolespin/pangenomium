@@ -204,7 +204,7 @@ def run(args):
     directories = setup_directories(args.output_directory)
     
     # Create all output subdirectories
-    os.makedirs(os.path.join(directories["output"], "pangenome_tables"), exist_ok=True)
+    os.makedirs(os.path.join(directories["output"], "pangenome_prevalence_tables"), exist_ok=True)
     os.makedirs(os.path.join(directories["output"], "serialization"), exist_ok=True)
     os.makedirs(os.path.join(directories["output"], "representatives"), exist_ok=True)
     if not args.no_core_sequences:
@@ -659,7 +659,7 @@ def generate_comprehensive_output(genome_data, genome_clusters_file, protein_clu
             df_prevalence = get_protein_cluster_prevalence(df_subset)
             
             # Write prevalence table
-            prevalence_file = os.path.join(directories["output"], "pangenome_tables", f"{id_genomecluster}.tsv.gz")
+            prevalence_file = os.path.join(directories["output"], "pangenome_prevalence_tables", f"{id_genomecluster}.tsv.gz")
             df_prevalence.to_csv(prevalence_file, sep="\t")
             
             # Detected/Not-detected analysis

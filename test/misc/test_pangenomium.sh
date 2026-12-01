@@ -358,8 +358,8 @@ for dir in test_outputs/05_cluster_proteins_from_pangenomes_batch \
            test_outputs/07_cluster_proteins_from_pangenomes_direct; do
   if [ -f "$dir/protein_clustering/output/proteins_to_orthologs.tsv.gz" ]; then
     n_orthologs=$(gunzip -c "$dir/protein_clustering/output/proteins_to_orthologs.tsv.gz" | cut -f2 | sort -u | wc -l)
-    n_tables=$(ls "$dir/protein_clustering/output/pangenome_tables/"*.tsv.gz 2>/dev/null | wc -l)
-    echo "  ✓ $dir: $n_orthologs orthogroups, $n_tables pangenome tables"
+    n_tables=$(ls "$dir/protein_clustering/output/pangenome_prevalence_tables/"*.tsv.gz 2>/dev/null | wc -l)
+    echo "  ✓ $dir: $n_orthologs orthogroups, $n_tables pangenome prevalence tables"
   fi
 done
 echo ""
@@ -371,8 +371,8 @@ for dir in test_outputs/08_end_to_end_batch \
   if [ -f "$dir/output/protein_clusters.tsv.gz" ]; then
     n_genomes=$(gunzip -c "$dir/output/genome_clusters.tsv.gz" | tail -n +2 | wc -l)
     n_proteins=$(gunzip -c "$dir/output/protein_clusters.tsv.gz" | tail -n +2 | wc -l)
-    n_tables=$(ls "$dir/output/pangenome_tables/"*.tsv.gz 2>/dev/null | wc -l)
-    echo "  ✓ $dir: $n_genomes genomes, $n_proteins proteins, $n_tables pangenome tables"
+    n_tables=$(ls "$dir/output/pangenome_prevalence_tables/"*.tsv.gz 2>/dev/null | wc -l)
+    echo "  ✓ $dir: $n_genomes genomes, $n_proteins proteins, $n_tables pangenome prevalence tables"
   fi
 done
 echo ""
@@ -382,8 +382,8 @@ echo "Manual workflow outputs:"
 if [ -f "test_outputs/12_manual_step1_genomes/output/genomes_to_pangenomes.tsv.gz" ] && \
    [ -f "test_outputs/13_manual_step2_proteins/output/proteins_to_orthologs.tsv.gz" ]; then
   n_pangenomes=$(gunzip -c test_outputs/12_manual_step1_genomes/output/genomes_to_pangenomes.tsv.gz | cut -f2 | sort -u | wc -l)
-  n_tables=$(ls test_outputs/13_manual_step2_proteins/output/pangenome_tables/*.tsv.gz 2>/dev/null | wc -l)
-  echo "  ✓ Manual workflow: $n_pangenomes pangenomes, $n_tables pangenome tables"
+  n_tables=$(ls test_outputs/13_manual_step2_proteins/output/pangenome_prevalence_tables/*.tsv.gz 2>/dev/null | wc -l)
+  echo "  ✓ Manual workflow: $n_pangenomes pangenomes, $n_tables pangenome prevalence tables"
 fi
 echo ""
 
@@ -403,9 +403,9 @@ echo "  Manual:      $(gunzip -c test_outputs/13_manual_step2_proteins/output/pr
 echo "  End-to-end:  $(gunzip -c test_outputs/09_end_to_end_veba/protein_clustering/output/proteins_to_orthologs.tsv.gz | wc -l) lines"
 echo ""
 
-echo "Pangenome tables comparison:"
-echo "  Manual:      $(ls test_outputs/13_manual_step2_proteins/output/pangenome_tables/*.tsv.gz 2>/dev/null | wc -l) tables"
-echo "  End-to-end:  $(ls test_outputs/09_end_to_end_veba/output/pangenome_tables/*.tsv.gz | wc -l) tables"
+echo "Pangenome prevalence tables comparison:"
+echo "  Manual:      $(ls test_outputs/13_manual_step2_proteins/output/pangenome_prevalence_tables/*.tsv.gz 2>/dev/null | wc -l) tables"
+echo "  End-to-end:  $(ls test_outputs/09_end_to_end_veba/output/pangenome_prevalence_tables/*.tsv.gz | wc -l) tables"
 echo ""
 
 echo "=================================================="

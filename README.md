@@ -158,7 +158,7 @@ pangenomium cluster-proteins-from-pangenomes \
 
 **Outputs:**
 - `output/proteins_to_orthologs.tsv.gz` - All protein to orthogroup assignments
-- `output/pangenome_tables/` - Per-pangenome prevalence matrices (genome × orthogroup)
+- `output/pangenome_prevalence_tables/` - Per-pangenome prevalence matrices (genome × orthogroup)
 
 ### end-to-end
 
@@ -204,14 +204,14 @@ Genome clustering results:
 
 Protein clustering results:
 - `protein_clustering/output/proteins_to_orthologs.tsv.gz`
-- `protein_clustering/output/pangenome_tables/` - Per-pangenome prevalence tables
+- `protein_clustering/output/pangenome_prevalence_tables/` - Per-pangenome prevalence tables
 
 Comprehensive outputs in `output/`:
 - `ani_edgelist.tsv.gz` - ANI edge list with header (`id_reference`, `id_query`, `ANI`, `AF_reference`, `AF_query`)
 - `genome_clusters.tsv.gz` - Genome metadata with cluster assignments
 - `protein_clusters.tsv.gz` - Protein metadata with orthogroup assignments
 - `identifiers.tsv.gz` - All identifier mappings
-- `pangenome_tables/` - Prevalence matrices for each pangenome
+- `pangenome_prevalence_tables/` - Prevalence matrices for each pangenome
 - `representatives.faa` - Representative protein sequences
 - `core_pangenomes/` - Core pangenome sequences per cluster
 - `serialization/` - Graph and dictionary objects
@@ -268,8 +268,8 @@ genome_003	PanG-def456	/path/to/proteins_003.faa
 - **protein_clusters.tsv.gz** - Protein metadata: ID, genome, contig, cluster, length, product
 - **identifiers.tsv.gz** - All identifier mappings: genome, sample, pangenome, contig, protein, orthogroup
 
-### Prevalence tables
-Per-pangenome matrices in `pangenome_tables/`:
+### Pangenome prevalence tables
+Per-pangenome matrices in `pangenome_prevalence_tables/`:
 - Rows: Genomes
 - Columns: Orthogroups
 - Values: Number of proteins from genome in orthogroup
