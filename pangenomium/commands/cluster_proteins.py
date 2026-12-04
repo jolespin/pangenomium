@@ -9,7 +9,7 @@ from multiprocessing import cpu_count
 from loguru import logger
 from pyexeggutor import RunShellCommand, format_header
 from .. import __version__
-from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence, generate_upsetplot
+from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence, get_protein_cluster_sets, generate_upsetplot
 
 def parse_input(input_path, directories):
     """Parse input as either single FASTA or list of FASTAs, autodetecting format
@@ -307,6 +307,12 @@ def run(args):
         df_prevalence_boolean.to_csv(pangenome_prevalence_table, sep="\t")
         logger.info(f"  Pangenome prevalence table written: {pangenome_prevalence_table}")
         logger.info(f"  Shape: {df_prevalence_boolean.shape[0]} genomes × {df_prevalence_boolean.shape[1]} protein clusters")
+
+        df_protein_cluster_sets = get_protein_cluster_sets(df_prevalence)
+        protein_cluster_sets_file = os.path.join(directories["output"], "protein_cluster_sets.tsv.gz")
+        df_protein_cluster_sets.to_csv(protein_cluster_sets_file, sep="\t")
+        logger.info(f"  Protein cluster sets written: {protein_cluster_sets_file}")
+        logger.info(f"  Genome sets: {len(df_protein_cluster_sets)}")
 
         if args.generate_upsetplots:
             upsetplots_dir = os.path.join(directories["output"], "pangenome_upsetplots")

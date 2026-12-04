@@ -14,7 +14,7 @@ from loguru import logger
 from pyexeggutor import RunShellCommand, format_header, open_file_writer
 from tqdm import tqdm
 from .. import __version__
-from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence, generate_upsetplot
+from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence, get_protein_cluster_sets, generate_upsetplot
 
 def parse_manifest(input_path, mode="batch"):
     """Parse input manifest
@@ -188,13 +188,17 @@ def register_parser(subparsers):
     return parser
 
 
-def _analyze_pangenome(id_genomecluster, df_group, minimum_core_prevalence, prevalence_tables_dir, generate_upsetplots=False, upsetplot_format="pdf", upsetplots_dir=None):
+def _analyze_pangenome(id_genomecluster, df_group, minimum_core_prevalence, prevalence_tables_dir, protein_cluster_sets_dir, generate_upsetplots=False, upsetplot_format="pdf", upsetplots_dir=None):
     """Analyze a single pangenome: prevalence matrix, core/singleton detection, representatives."""
     df_subset = df_group.reset_index()[["id_genome", "id_protein", "id_protein_cluster"]]
     df_prevalence = get_protein_cluster_prevalence(df_subset)
 
     prevalence_file = os.path.join(prevalence_tables_dir, f"{id_genomecluster}.tsv.gz")
     df_prevalence.to_csv(prevalence_file, sep="\t")
+
+    df_protein_cluster_sets = get_protein_cluster_sets(df_prevalence)
+    protein_cluster_sets_file = os.path.join(protein_cluster_sets_dir, f"{id_genomecluster}.tsv.gz")
+    df_protein_cluster_sets.to_csv(protein_cluster_sets_file, sep="\t")
 
     if generate_upsetplots and upsetplots_dir:
         upsetplot_filepath = os.path.join(upsetplots_dir, f"{id_genomecluster}.{upsetplot_format}")
@@ -700,6 +704,9 @@ def generate_comprehensive_output(genome_data, genome_clusters_file, protein_clu
         pangenome_groups = {k: v for k, v in df_proteins.groupby("id_genome_cluster") if not pd.isnull(k)}
         prevalence_tables_dir = os.path.join(directories["output"], "pangenome_prevalence_tables")
 
+        protein_cluster_sets_dir = os.path.join(directories["output"], "protein_cluster_sets")
+        os.makedirs(protein_cluster_sets_dir, exist_ok=True)
+
         upsetplots_dir = None
         if args.generate_upsetplots:
             upsetplots_dir = os.path.join(directories["output"], "pangenome_upsetplots")
@@ -709,7 +716,7 @@ def generate_comprehensive_output(genome_data, genome_clusters_file, protein_clu
             logger.info(f"Processing {len(pangenome_groups)} pangenomes with {args.n_concurrent_prevalence_tasks} concurrent tasks")
             with ProcessPoolExecutor(max_workers=args.n_concurrent_prevalence_tasks) as executor:
                 future_to_id = {
-                    executor.submit(_analyze_pangenome, k, v, args.minimum_core_prevalence, prevalence_tables_dir, args.generate_upsetplots, args.upsetplot_format, upsetplots_dir): k
+                    executor.submit(_analyze_pangenome, k, v, args.minimum_core_prevalence, prevalence_tables_dir, protein_cluster_sets_dir, args.generate_upsetplots, args.upsetplot_format, upsetplots_dir): k
                     for k, v in pangenome_groups.items()
                 }
                 results = []
@@ -724,7 +731,7 @@ def generate_comprehensive_output(genome_data, genome_clusters_file, protein_clu
         else:
             results = []
             for k, v in tqdm(pangenome_groups.items(), desc="Analyzing pangenomes", unit="pangenome"):
-                results.append(_analyze_pangenome(k, v, args.minimum_core_prevalence, prevalence_tables_dir, args.generate_upsetplots, args.upsetplot_format, upsetplots_dir))
+                results.append(_analyze_pangenome(k, v, args.minimum_core_prevalence, prevalence_tables_dir, protein_cluster_sets_dir, args.generate_upsetplots, args.upsetplot_format, upsetplots_dir))
 
         genome_to_number_of_singletons = []
         genome_to_ratio_of_singletons = []

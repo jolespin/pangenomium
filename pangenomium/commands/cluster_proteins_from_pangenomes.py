@@ -14,7 +14,7 @@ from tqdm import tqdm
 from loguru import logger
 from pyexeggutor import RunShellCommand, format_header, open_file_writer
 from .. import __version__
-from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence, generate_upsetplot
+from ..utils import setup_directories, setup_logger, print_header, get_protein_cluster_prevalence, get_protein_cluster_sets, generate_upsetplot
 
 def parse_input(args, directories):
     """Parse pangenome manifest and prepare protein files"""
@@ -249,6 +249,11 @@ def process_pangenome(pangenome_id, protein_data, protein_to_genome, args, direc
     prevalence_file = os.path.join(directories["output"], "pangenome_prevalence_tables", f"{pangenome_id}.tsv.gz")
     df_prevalence.to_csv(prevalence_file, sep="\t")
 
+    # Save protein cluster sets
+    df_protein_cluster_sets = get_protein_cluster_sets(df_prevalence)
+    protein_cluster_sets_file = os.path.join(directories["output"], "protein_cluster_sets", f"{pangenome_id}.tsv.gz")
+    df_protein_cluster_sets.to_csv(protein_cluster_sets_file, sep="\t")
+
     # Generate UpSet plot
     if args.generate_upsetplots:
         upsetplot_filepath = os.path.join(directories["output"], "pangenome_upsetplots", f"{pangenome_id}.{args.upsetplot_format}")
@@ -285,6 +290,9 @@ def run(args):
     
     # Create pangenome_prevalence_tables subdirectory for prevalence matrices
     os.makedirs(os.path.join(directories["output"], "pangenome_prevalence_tables"), exist_ok=True)
+
+    # Create protein_cluster_sets subdirectory
+    os.makedirs(os.path.join(directories["output"], "protein_cluster_sets"), exist_ok=True)
 
     # Create pangenome_upsetplots subdirectory if needed
     if args.generate_upsetplots:
