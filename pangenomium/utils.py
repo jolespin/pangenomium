@@ -106,6 +106,36 @@ def get_protein_cluster_prevalence(df_input):
 
     return df_output
 
+def get_protein_cluster_sets(df_prevalence):
+    """Group protein clusters by their genome membership pattern.
+
+    Args:
+        df_prevalence: DataFrame with genomes as rows, protein clusters as columns (numeric values)
+
+    Returns:
+        DataFrame indexed by id_genome_set (frozenset of genome IDs), with columns:
+            n_protein_clusters: number of protein clusters in this genome set
+            protein_clusters: set of protein cluster IDs
+    """
+    import pandas as pd
+    from collections import defaultdict
+
+    df_boolean = df_prevalence > 0
+
+    genome_set_to_pcs = defaultdict(set)
+    for pc in df_boolean.columns:
+        genome_set = frozenset(df_boolean.index[df_boolean[pc]])
+        genome_set_to_pcs[genome_set].add(pc)
+
+    data = [
+        {"id_genome_set": gs, "n_protein_clusters": len(pcs), "protein_clusters": pcs}
+        for gs, pcs in sorted(genome_set_to_pcs.items(), key=lambda x: -len(x[1]))
+    ]
+
+    df_output = pd.DataFrame(data).set_index("id_genome_set")
+    df_output.index.name = "id_genome_set"
+    return df_output
+
 def _patch_upsetplot_cow_compat():
     """Patch upsetplot 0.9.0 for pandas ≥3.0 Copy-on-Write compatibility."""
     import upsetplot.plotting as _up
