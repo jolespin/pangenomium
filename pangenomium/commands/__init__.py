@@ -6,6 +6,7 @@ from . import (
     end_to_end,
     compile_pangenomes_table,
     compile_genomes_table,
+    annotate_clusters,
 )
 
 __all__ = [
@@ -15,4 +16,5 @@ __all__ = [
     'end_to_end',
     'compile_pangenomes_table',
     'compile_genomes_table',
+    'annotate_clusters',
 ]
