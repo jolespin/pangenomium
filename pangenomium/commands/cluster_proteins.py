@@ -289,16 +289,37 @@ def run(args):
         logger.info(f"  Proteins with cluster assignment: {len(df_clusters):,}")
         logger.info(f"  Protein clusters: {df_clusters['id_protein_cluster'].nunique():,}")
 
-        df_merged = pd.merge(df_mapping, df_clusters, on="id_protein", how="inner")
+        ids_in_fasta = set(df_clusters["id_protein"])
+        ids_in_mapping = set(df_mapping["id_protein"])
+        ids_all = sorted(ids_in_fasta | ids_in_mapping)
 
-        n_unmapped = len(df_clusters) - len(df_merged)
-        n_unclustered = len(df_mapping) - len(df_merged)
-        logger.info(f"  Proteins without cluster assignment: {n_unclustered:,}")
-        logger.info(f"  Proteins without genome mapping: {n_unmapped:,}")
-        if n_unmapped > 0:
-            logger.warning(f"  {n_unmapped:,} clustered proteins have no genome mapping and will be excluded from the prevalence table")
-        if n_unclustered > 0:
-            logger.warning(f"  {n_unclustered:,} mapped proteins have no cluster assignment and will be excluded from the prevalence table")
+        df_protein_status = pd.DataFrame({
+            "id_protein": ids_all,
+            "in_fasta": [id_ in ids_in_fasta for id_ in ids_all],
+            "in_genome_mapping": [id_ in ids_in_mapping for id_ in ids_all],
+            "in_both": [id_ in ids_in_fasta and id_ in ids_in_mapping for id_ in ids_all],
+        })
+
+        protein_status_file = os.path.join(directories["output"], "protein_status.tsv.gz")
+        df_protein_status.to_csv(protein_status_file, sep="\t", index=False)
+
+        n_in_both = df_protein_status["in_both"].sum()
+        n_only_in_fasta = df_protein_status["in_fasta"].sum() - n_in_both
+        n_only_in_mapping = df_protein_status["in_genome_mapping"].sum() - n_in_both
+
+        logger.info(f"  Protein status written: {protein_status_file}")
+        logger.info(f"  Total unique protein IDs: {len(ids_all):,}")
+        logger.info(f"  In both FASTA and genome mapping: {n_in_both:,}")
+        if n_only_in_mapping > 0:
+            logger.warning(f"  {n_only_in_mapping:,} proteins in genome mapping but not in FASTA (excluded from prevalence table)")
+        if n_only_in_fasta > 0:
+            logger.warning(f"  {n_only_in_fasta:,} proteins in FASTA but not in genome mapping (excluded from prevalence table)")
+
+        if n_in_both == 0:
+            logger.error("  No protein IDs overlap between genome mapping and clustered FASTA. Cannot build prevalence table.")
+            return 1
+
+        df_merged = pd.merge(df_mapping, df_clusters, on="id_protein", how="inner")
 
         df_prevalence = get_protein_cluster_prevalence(df_merged[["id_genome", "id_protein", "id_protein_cluster"]])
         df_prevalence_boolean = df_prevalence > 0

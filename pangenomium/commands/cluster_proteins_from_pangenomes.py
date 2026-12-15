@@ -241,7 +241,40 @@ def process_pangenome(pangenome_id, protein_data, protein_to_genome, args, direc
     # Create prevalence table (genomes × orthogroups)
     df_clusters = pd.read_csv(cluster_file, sep="\t", header=None, names=["id_protein", "id_protein_cluster"])
     df_clusters["id_genome"] = df_clusters["id_protein"].map(protein_to_genome)
-    
+
+    ids_in_clusters = set(df_clusters["id_protein"])
+    ids_in_mapping = set(protein_to_genome.keys())
+    ids_all = sorted(ids_in_clusters | ids_in_mapping)
+
+    df_protein_status = pd.DataFrame({
+        "id_protein": ids_all,
+        "in_fasta": [id_ in ids_in_clusters for id_ in ids_all],
+        "in_genome_mapping": [id_ in ids_in_mapping for id_ in ids_all],
+        "in_both": [id_ in ids_in_clusters and id_ in ids_in_mapping for id_ in ids_all],
+    })
+
+    protein_status_file = os.path.join(directories["output"], f"{pangenome_id}_protein_status.tsv.gz")
+    df_protein_status.to_csv(protein_status_file, sep="\t", index=False)
+
+    n_in_both = df_protein_status["in_both"].sum()
+    n_only_in_clusters = df_protein_status["in_fasta"].sum() - n_in_both
+    n_only_in_mapping = df_protein_status["in_genome_mapping"].sum() - n_in_both
+
+    logger.info(f"  Protein status written: {protein_status_file}")
+    logger.info(f"  Total unique protein IDs: {len(ids_all):,}")
+    logger.info(f"  In both clusters and genome mapping: {n_in_both:,}")
+    if n_only_in_mapping > 0:
+        logger.warning(f"  {n_only_in_mapping:,} proteins in genome mapping but not in clusters (excluded from prevalence table)")
+    if n_only_in_clusters > 0:
+        logger.warning(f"  {n_only_in_clusters:,} proteins in clusters but not in genome mapping (excluded from prevalence table)")
+
+    if n_in_both == 0:
+        logger.error(f"  No protein IDs overlap between genome mapping and clusters for {pangenome_id}. Cannot build prevalence table.")
+        raise ValueError(f"No protein IDs overlap between genome mapping and clusters for {pangenome_id}")
+
+    mask_has_genome = df_clusters["id_genome"].notna()
+    df_clusters = df_clusters[mask_has_genome]
+
     # Create prevalence matrix
     df_prevalence = get_protein_cluster_prevalence(df_clusters[["id_genome", "id_protein", "id_protein_cluster"]])
     
