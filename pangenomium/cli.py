@@ -35,8 +35,9 @@ def main():
         end_to_end,
         compile_pangenomes_table,
         compile_genomes_table,
+        annotate_clusters,
     )
-    
+
     # Register subcommands
     cluster_genomes.register_parser(subparsers)
     cluster_proteins.register_parser(subparsers)
@@ -44,6 +45,7 @@ def main():
     end_to_end.register_parser(subparsers)
     compile_pangenomes_table.register_parser(subparsers)
     compile_genomes_table.register_parser(subparsers)
+    annotate_clusters.register_parser(subparsers)
     
     # Parse arguments
     args = parser.parse_args()

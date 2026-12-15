@@ -1,3 +1,4 @@
 pangenomium end-to-end --generate_upsetplots -m veba -G skani -i genomes_table.with_new_genome_ids.tsv -o test_outputs/end-to-end_skani --n_threads_ani 12 --n_threads_mmseqs_per_task 12 --prepend_organism_code --n_concurrent_prevalence_tasks 3
 pangenomium end-to-end --generate_upsetplots -m veba -G nucmer -i genomes_table.with_new_genome_ids.tsv -o test_outputs/end-to-end_nucmer  --n_threads_ani 1 --n_concurrent_nucmer_tasks 12  --n_threads_mmseqs_per_task 12 --prepend_organism_code --n_concurrent_prevalence_tasks 3
 ls genomes/*.faa.gz | pangenomium cluster-proteins --generate_upsetplots --proteins_to_genomes proteins_to_genomes.tsv.gz --n_threads 12 -o test_outputs/cluster-proteins
+pangenomium annotate-clusters -a annotations/annotations.tsv.gz -c test_outputs/cluster-proteins/output/protein_clusters.tsv.gz -p ./proteins_to_genomes.tsv.gz -o test_outputs/annotate_clusters/
